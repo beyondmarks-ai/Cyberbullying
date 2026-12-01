@@ -64,14 +64,11 @@ class TimestampTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row['time_source'], 'unavailable')
         self.assertTrue(row['processed_at'])
 
-    async def test_missing_webhook_time_is_recovered_from_api(self):
-        client = Mock()
-        client.event_timestamp = AsyncMock(return_value='2026-10-01T10:00:00Z')
-        self.assertEqual(await monitor.resolve_item_time(client, {'id': 'comment:c', 'time': ''}),
-                         '2026-10-01T10:00:00+00:00')
-        client.event_timestamp.assert_awaited_once_with('comment:c')
-        client.event_timestamp.side_effect = RuntimeError('Not available')
-        self.assertEqual(await monitor.resolve_item_time(client, {'id': 'dm:m'}), '')
+    def test_failed_timestamp_repair_does_not_stop_ingestion(self):
+        existing = {'comment:c': {'id': 'comment:c', 'time': '', 'time_source': 'unavailable'}}
+        with patch.object(monitor, 'append_event', side_effect=OSError('Metadata write failed')):
+            monitor.repair_event_time(existing, 'comment:c', '2026-10-01T10:00:00Z')
+        self.assertEqual(existing['comment:c']['time'], '')
 
     def test_repair_retains_analysis_and_previews_and_is_idempotent(self):
         old = {'id': 'comment:c', 'time': '2026-12-01T10:00:00Z',

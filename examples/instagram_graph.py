@@ -101,12 +101,6 @@ class InstagramGraph:
     async def sender_profile(self, user_id):
         return await self._get(f'/{user_id}', fields='username,name')
 
-    async def event_timestamp(self, event_id):
-        kind, identifier = event_id.split(':', 1)
-        field = 'created_time' if kind == 'dm' else 'timestamp'
-        result = await self._get(f'/{identifier}', fields=field)
-        return result.get(field)
-
     async def media(self, limit=3):
         return await self.pages(
             f"/{self.user_id}/media", limit=limit,

@@ -255,6 +255,8 @@ Abusive findings use red cards and badges, including findings that also need rev
 
 Cards display Instagram's original message/post/comment time in the browser's local timezone. Analysis completion is stored separately as `processed_at`; retries do not change the sent time. Existing post/comment times are repaired as the monitor encounters their API records, and **Sync chat history** recovers available message, post and comment timestamps while retaining their analysis. Older records whose original timestamp cannot be recovered show **Original timestamp unavailable**; the old processing date is not presented as the date they were sent.
 
+Live messages use the timestamp delivered in the webhook and do not wait for a separate timestamp API lookup. Errors reading or repairing old event metadata do not stop new-message processing.
+
 ### One-time cloud setup
 
 Use a **dedicated** preview storage account so lifecycle/deletion settings cannot affect unrelated files:

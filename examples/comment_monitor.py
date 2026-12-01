@@ -50,18 +50,12 @@ def repair_event_time(existing, event_id, timestamp):
     if event_id not in existing or not timestamp or existing[event_id].get('time') == timestamp:
         return
     repaired = with_original_time(existing[event_id], timestamp)
-    append_event(repaired)
-    existing[event_id] = repaired
-
-
-async def resolve_item_time(client, item):
-    timestamp = normalize_timestamp(item.get('time'))
-    if timestamp:
-        return timestamp
     try:
-        return normalize_timestamp(await client.event_timestamp(item['id']))
-    except Exception:
-        return ''  # The processing clock is not the message's creation time.
+        append_event(repaired)
+        existing[event_id] = repaired
+    except OSError:
+        # Repairing old metadata must not interrupt new-message processing.
+        print('Original timestamp repair could not be saved; new messages will continue.', file=sys.stderr, flush=True)
 
 
 def record_event(kind, source, text, analysis, event_id=None, previews=None, original_text=None, sender=None,
@@ -231,10 +225,15 @@ async def main():
                                 'updated_at': datetime.now(timezone.utc).isoformat()})
         try:
             await client.refresh_if_needed(token_data, Path(token_file))
-            existing = read_live_events(token_data['user_id'])
+            try:
+                existing = read_live_events(token_data['user_id'])
+            except (OSError, ValueError, TypeError):
+                existing = {}
+                print('Old event metadata could not be read; new messages will continue.', file=sys.stderr, flush=True)
             for pending in sorted(inbox.glob('*.json')):
                 item = json.loads(pending.read_text(encoding='utf-8'))
-                item_time = await resolve_item_time(client, item)
+                # Webhook source time is sufficient. Do not block receipt on another API request.
+                item_time = normalize_timestamp(item.get('time'))
                 repair_event_time(existing, item['id'], item_time)
                 if item['id'] not in seen:
                     if item['id'].startswith('dm:'):
