@@ -4,6 +4,7 @@ import os
 import tempfile
 from pathlib import Path
 from instagram_media import attachment_assets
+from event_times import normalize_timestamp
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNTS = ROOT / 'tools/accounts'
@@ -34,7 +35,8 @@ def webhook_items(payload):
             if change.get('field') == 'comments' and value.get('id'):
                 yield account, {'id': 'comment:'+str(value['id']), 'kind': 'comment',
                                 'source': '@'+((value.get('from') or {}).get('username') or 'unknown'),
-                                'text': value.get('text', ''), 'media': []}
+                                'text': value.get('text', ''), 'media': [],
+                                'time': normalize_timestamp(value.get('timestamp'))}
         for event in entry.get('messaging', []):
             message = event.get('message', {})
             if not message.get('mid') or message.get('is_echo') or str(event.get('sender', {}).get('id')) == account:
@@ -44,4 +46,5 @@ def webhook_items(payload):
             yield account, {'id': 'dm:'+message['mid'], 'kind': kind,
                             'source': str(event.get('sender', {}).get('id', 'unknown')),
                             'sender': {'id': str(event.get('sender', {}).get('id') or ''), 'username': None},
-                            'text': message.get('text') or ('Incoming media' if assets else ''), 'media': assets}
+                            'text': message.get('text') or ('Incoming media' if assets else ''), 'media': assets,
+                            'time': normalize_timestamp(event.get('timestamp'))}

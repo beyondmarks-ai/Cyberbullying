@@ -139,6 +139,21 @@ console.log(
   'PASS: conversation filters, DM media counts, unassessed history, unavailable attachments and sync progress',
 );
 
+context.fixture = [
+  { ...base, time: '2026-10-01T15:30:00+05:30' },
+  { ...base, time: '', processed_at: '2026-12-01T10:00:00Z' },
+  { ...base, time: 'invalid-date', processed_at: '2026-12-01T10:00:00Z' },
+];
+vm.runInContext("events = fixture; filter = 'all'; render()", context);
+const timestampRows = elements.get('#events').children;
+assert.equal(timestampRows[0].children.at(-1).dateTime, '2026-10-01T10:00:00.000Z');
+assert.equal(timestampRows[0].children.at(-1).textContent, new Date('2026-10-01T10:00:00Z').toLocaleString());
+for (const row of timestampRows.slice(1)) {
+  assert.equal(row.children.at(-1).textContent, 'Original timestamp unavailable');
+  assert.equal(row.children.at(-1).dateTime, undefined);
+}
+console.log('PASS: original timestamps display in local time; missing/invalid dates never use processing time');
+
 (async () => {
   const requests = [];
   context.window.confirm = () => true;

@@ -4,7 +4,6 @@ import functools
 import json
 import threading
 import time
-from datetime import datetime, timezone
 
 import httpx
 
@@ -13,6 +12,7 @@ from instagram_store import account_path, write_json
 from preview_storage import PreviewStore, MAX_BYTES
 from sender_profiles import SenderProfiles, sender_label
 from instagram_media import attachment_assets, allowed_media_url, download_attachment
+from event_times import normalize_timestamp, normalize_event_time, with_original_time
 
 MAX_CONVERSATIONS = 20
 MAX_PER_CONVERSATION = 50
@@ -39,7 +39,7 @@ def read_live_events(account_id):
             try:
                 event = json.loads(line)
                 if event.get('id'):
-                    events[event['id']] = event
+                    events[event['id']] = normalize_event_time(event)
             except (ValueError, AttributeError):
                 continue  # A concurrent writer may not have finished its final line.
     return events
@@ -64,16 +64,12 @@ def history_event(message, conversation, account):
     label = ', '.join('@' + p['username'] for p in others if p.get('username')) or 'Instagram conversation'
     media = attachments(message)
     kind = next((kind for kind, _ in media if kind in {'image', 'video', 'audio'}), 'dm')
-    created = str(message.get('created_time') or '')
-    try:
-        timestamp = datetime.fromisoformat(created.replace('Z', '+00:00'))
-        created = timestamp.replace(tzinfo=timestamp.tzinfo or timezone.utc).astimezone(timezone.utc).isoformat()
-    except ValueError:
-        created = ''
+    created = normalize_timestamp(message.get('created_time'))
     return {'id': 'dm:' + str(message['id']), 'kind': kind,
             'source': 'You' if outgoing else ('@' + sender['username'] if sender.get('username') else str(sender.get('id', 'Unknown sender'))),
             'text': message.get('message') or '', 'original_text': message.get('message') or '',
-            'time': created, 'direction': 'outgoing' if outgoing else 'incoming',
+            'time': created, 'time_source': 'instagram' if created else 'unavailable',
+            'direction': 'outgoing' if outgoing else 'incoming',
             'conversation_id': str(conversation['id']), 'conversation_label': label,
             'sender': {'id': str(sender.get('id') or ''), 'username': sender.get('username'), 'full_name': sender.get('name') or ''},
             'history_imported': True, 'analysis': None, 'previews': []}, media
@@ -161,22 +157,33 @@ async def sync_history(account, getter, progress, save_progress):
                 except Exception:
                     progress['warnings'].append('One conversation could not be fully imported. Try syncing again.')
                     save_progress()
-            # Also restore previews for existing post cards, without importing unrelated posts or re-running AI.
-            missing_posts = {key for key, event in live.items() if key.startswith('media:') and not event.get('previews')}
-            if missing_posts:
+            # Recover source timestamps for saved posts/comments, without re-running AI.
+            saved_posts = {key for key in live if key.startswith('media:')}
+            saved_comments = {key for key in live if key.startswith('comment:') and not live[key].get('time')}
+            if saved_posts or saved_comments:
                 try:
                     for post in await graph.media(100):
                         event_id = 'media:' + str(post['id'])
-                        if event_id not in missing_posts:
-                            continue
-                        parts = await graph.children(post['id']) if post.get('media_type') == 'CAROUSEL_ALBUM' else [post]
-                        assets = [('video' if p.get('media_type') == 'VIDEO' else 'image', p.get('media_url')) for p in parts]
-                        event = dict(live[event_id])
-                        event['previews'] = await backfill_previews(store, http, account_id, event_id, assets, progress)
-                        imported[event_id] = event
+                        if event_id in saved_posts:
+                            event = with_original_time(live[event_id], post.get('timestamp'))
+                            if not event.get('previews'):
+                                parts = await graph.children(post['id']) if post.get('media_type') == 'CAROUSEL_ALBUM' else [post]
+                                assets = [('video' if p.get('media_type') == 'VIDEO' else 'image', p.get('media_url')) for p in parts]
+                                event['previews'] = await backfill_previews(store, http, account_id, event_id, assets, progress)
+                            imported[event_id] = event
+                        if saved_comments:
+                            comments = await graph.comments(post['id'], 100)
+                            replies = []
+                            for comment in comments:
+                                replies.extend(await graph.replies(comment['id']))
+                            for comment in comments + replies:
+                                key = 'comment:' + str(comment['id'])
+                                if key in saved_comments and normalize_timestamp(comment.get('timestamp')):
+                                    imported[key] = with_original_time(live[key], comment['timestamp'])
+                                    saved_comments.discard(key)
                         persist()
                 except Exception:
-                    progress['warnings'].append('Some existing post previews could not be restored.')
+                    progress['warnings'].append('Some existing post previews or original timestamps could not be restored.')
         persist()
     finally:
         await graph.close()

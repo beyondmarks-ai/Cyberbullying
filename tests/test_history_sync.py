@@ -116,9 +116,9 @@ class HistoryTests(unittest.IsolatedAsyncioTestCase):
 
     def test_merge_preserves_latest_analysis_and_history_metadata(self):
         instagram_store.write_json(instagram_store.account_path('owner', 'history.json'), {'events': {
-            'dm:m': {'id': 'dm:m', 'time': '2026-10-01T00:00:00+00:00', 'original_text': 'old',
+            'dm:m': {'id': 'dm:m', 'history_imported': True, 'time': '2026-10-01T00:00:00+00:00', 'original_text': 'old',
                      'analysis': None, 'conversation_id': 'c', 'previews': [{'id': 'preview'}]},
-            'dm:n': {'id': 'dm:n', 'time': '2026-10-02T00:00:00+00:00'}}, 'conversations': []})
+            'dm:n': {'id': 'dm:n', 'history_imported': True, 'time': '2026-10-02T00:00:00+00:00'}}, 'conversations': []})
         with patch.object(dashboard, 'read_live_events', return_value={'dm:m': {
             'id': 'dm:m', 'time': '2026-10-02', 'analysis': {'bullying': True}, 'previews': []}}):
             events = dashboard.read_events('owner')

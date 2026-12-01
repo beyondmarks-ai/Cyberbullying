@@ -12,6 +12,8 @@ from instagram_graph import InstagramGraph
 from instagram_store import account_path, write_json, ROOT
 from preview_storage import PreviewStore
 from sender_profiles import SenderProfiles, sender_label
+from event_times import normalize_timestamp, with_original_time
+from history_sync import read_live_events
 
 SESSION_FILE = SEEN_FILE = EVENT_FILE = None
 STATUS_FILE = None
@@ -38,18 +40,44 @@ def account_files(username):
     return folder / f"{account}-session.json", folder / f"{account}-seen.json", folder / f"{account}-events.jsonl"
 
 
-def record_event(kind, source, text, analysis, event_id=None, previews=None, original_text=None, sender=None):
+def append_event(event):
+    with EVENT_FILE.open('a', encoding='utf-8') as file:
+        file.write(json.dumps(event, ensure_ascii=False) + '\n')
+
+
+def repair_event_time(existing, event_id, timestamp):
+    timestamp = normalize_timestamp(timestamp)
+    if event_id not in existing or not timestamp or existing[event_id].get('time') == timestamp:
+        return
+    repaired = with_original_time(existing[event_id], timestamp)
+    append_event(repaired)
+    existing[event_id] = repaired
+
+
+async def resolve_item_time(client, item):
+    timestamp = normalize_timestamp(item.get('time'))
+    if timestamp:
+        return timestamp
+    try:
+        return normalize_timestamp(await client.event_timestamp(item['id']))
+    except Exception:
+        return ''  # The processing clock is not the message's creation time.
+
+
+def record_event(kind, source, text, analysis, event_id=None, previews=None, original_text=None, sender=None,
+                 event_time=None):
+    timestamp = normalize_timestamp(event_time)
     event = {"kind": kind, "source": source, "text": text, "analysis": analysis,
-             "time": datetime.now(timezone.utc).isoformat(), "id": event_id,
+             'time': timestamp, 'time_source': 'instagram' if timestamp else 'unavailable',
+             'processed_at': datetime.now(timezone.utc).isoformat(), "id": event_id,
              "previews": previews or [], "original_text": original_text if original_text is not None else text}
     if sender is not None:
         event['sender'] = sender
-    with EVENT_FILE.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(event, ensure_ascii=False) + "\n")
+    append_event(event)
 
 
 async def moderate(moderator, transcriber, video_moderator, kind, source, text, media=None, event_id=None,
-                   preview_store=None, account_id=None, sender=None):
+                   preview_store=None, account_id=None, sender=None, event_time=None):
     previews, preview_failed, original_text = [], False, text
     permanently_unavailable = bool(media) and all(not url for url, _ in media)
     try:
@@ -160,7 +188,7 @@ async def moderate(moderator, transcriber, video_moderator, kind, source, text, 
                     "status": "unavailable", "needs_review": True}
         print(f"AI analysis failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         SCAN_ERRORS.append('AI analysis failed. Check Azure/Sarvam/Gemini configuration.')
-    record_event(kind, source, text, analysis, event_id, previews, original_text, sender)
+    record_event(kind, source, text, analysis, event_id, previews, original_text, sender, event_time)
     label = analysis.get('status', 'unavailable')
     print(f"AI {label}: {source} ({analysis['severity']})", flush=True)
     return (analysis['severity'] != 'unknown' or permanently_unavailable) and not analysis.get('retry_required', False) and not preview_failed
@@ -203,8 +231,11 @@ async def main():
                                 'updated_at': datetime.now(timezone.utc).isoformat()})
         try:
             await client.refresh_if_needed(token_data, Path(token_file))
+            existing = read_live_events(token_data['user_id'])
             for pending in sorted(inbox.glob('*.json')):
                 item = json.loads(pending.read_text(encoding='utf-8'))
+                item_time = await resolve_item_time(client, item)
+                repair_event_time(existing, item['id'], item_time)
                 if item['id'] not in seen:
                     if item['id'].startswith('dm:'):
                         sender_id = (item.get('sender') or {}).get('id') or (item['source'] if item['source'].isdigit() else None)
@@ -212,19 +243,21 @@ async def main():
                             item['sender'] = await profiles.resolve(client, sender_id)
                             item['source'] = sender_label(item['sender'])
                     if await moderate(moderator, transcriber, video_moderator, item['kind'], item['source'],
-                                      item['text'], item['media'], item['id'], preview_store, token_data['user_id'], sender=item.get('sender')):
+                                      item['text'], item['media'], item['id'], preview_store, token_data['user_id'],
+                                      sender=item.get('sender'), event_time=item_time):
                         seen.add(item['id'])
                 if item['id'] in seen:
                     write_json(SEEN_FILE, sorted(seen))
                     pending.unlink()
             for media in await client.media(100):
                 media_id = f"media:{media['id']}"
+                repair_event_time(existing, media_id, media.get('timestamp'))
                 if media_id not in seen:
                     parts = await client.children(media['id']) if media.get('media_type') == 'CAROUSEL_ALBUM' else [media]
                     assets = [(p['media_url'], 'video' if p.get('media_type') == 'VIDEO' else 'image')
                               for p in parts if p.get('media_url')]
                     kind = 'video' if any(k == 'video' for _, k in assets) else 'image'
-                    analyzed = await moderate(moderator, transcriber, video_moderator, kind, f"post {media['id']}", media.get("caption", "Post media"), assets, media_id, preview_store, token_data['user_id'])
+                    analyzed = await moderate(moderator, transcriber, video_moderator, kind, f"post {media['id']}", media.get("caption", "Post media"), assets, media_id, preview_store, token_data['user_id'], event_time=media.get('timestamp'))
                     if analyzed:
                         seen.add(media_id)
                 comments = await client.comments(media["id"], 100)
@@ -236,10 +269,11 @@ async def main():
                 comments.extend(replies)
                 for comment in comments:
                     comment_id = 'comment:'+str(comment['id'])
+                    repair_event_time(existing, comment_id, comment.get('timestamp'))
                     if comment_id not in seen:
                         author = comment.get("username") or (comment.get("from") or {}).get("username") or "unknown"
                         print(f"NEW [post {media['id']}] @{author}: {comment.get('text', '')}", flush=True)
-                        analyzed = await moderate(moderator, transcriber, video_moderator, "comment", f"@{author} · post {media['id']}", comment.get("text", ""), event_id=comment_id, preview_store=preview_store, account_id=token_data['user_id'])
+                        analyzed = await moderate(moderator, transcriber, video_moderator, "comment", f"@{author} · post {media['id']}", comment.get("text", ""), event_id=comment_id, preview_store=preview_store, account_id=token_data['user_id'], event_time=comment.get('timestamp'))
                         if analyzed:
                             seen.add(comment_id)
             # ponytail: unbounded test-account history; prune when this file becomes materially large.

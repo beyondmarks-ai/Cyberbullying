@@ -1129,8 +1129,10 @@
               details.append(coverage);
             }
           }
-          time.dateTime = event.time;
-          time.textContent = event.time ? new Date(event.time).toLocaleString() : 'Timestamp unavailable';
+          const originalDate = event.time ? new Date(event.time) : null;
+          const validTime = originalDate && !Number.isNaN(originalDate.getTime());
+          if (validTime) time.dateTime = originalDate.toISOString();
+          time.textContent = validTime ? originalDate.toLocaleString() : 'Original timestamp unavailable';
           row.append(badge, body, time);
           eventList.append(row);
         }

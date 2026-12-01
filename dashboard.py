@@ -27,6 +27,7 @@ from preview_storage import PreviewStore, LocalPreviewStore
 from history_sync import HistorySyncManager, read_history, read_live_events
 from sender_profiles import enrich_sender, load_profiles
 from student_test import VisitStore, start_collector
+from event_times import original_event_time, normalize_event_time
 ENV_FILE = ROOT / ".env"
 USERNAME = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 OAUTH_STATES = {}
@@ -69,8 +70,12 @@ def read_events(account_id):
             merged['analysis'] = live['analysis']
         if live.get('previews'):
             merged['previews'] = live['previews']
+        source_time = original_event_time(history) or original_event_time(live)
+        merged['time'] = source_time
+        merged['time_source'] = 'instagram' if source_time else 'unavailable'
         latest[event_id] = merged
     profiles = load_profiles(account_path(account_id, 'profiles.json'))
+    latest = {key: normalize_event_time(event) for key, event in latest.items()}
     return [enrich_sender(event, profiles) for event in
             sorted(latest.values(), key=lambda e: e.get('time', ''), reverse=True)[:500]]
 
