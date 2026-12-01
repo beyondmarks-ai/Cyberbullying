@@ -17,7 +17,6 @@
         --blue: #38bdf8;
         --red: #f87171;
         --amber: #fbbf24;
-        --purple: #c084fc;
       }
       * {
         box-sizing: border-box;
@@ -344,7 +343,7 @@
       }
       .event.alert {
         border: 2px solid var(--red);
-        background: #351b27;
+        background: #3b1515;
       }
       .event.clear {
         border-color: var(--green);
@@ -410,15 +409,15 @@
         color: #fde68a;
       }
       .event.alert.review {
-        border-color: var(--purple);
-        background: #301d3c;
+        border-color: var(--red);
+        background: #3b1515;
       }
       .badge.alert-review {
-        color: #2e1065;
-        background: var(--purple);
+        color: #450a0a;
+        background: var(--red);
       }
       .alert.review .analysis {
-        color: #e9d5ff;
+        color: #fecaca;
       }
       time,
       .empty {
@@ -658,8 +657,8 @@
           >
         </div>
         <p>
-          Sync imports up to 200 recent messages (20 chats, 50 per chat) and saves available attachments to Azure for
-          seven days. Existing assessments stay; other imported messages are not analyzed.
+          Sync imports up to 200 recent messages (20 chats, 50 per chat) and saves available attachments for seven days.
+          Existing assessments stay; other imported messages are not analyzed.
         </p>
         <p id="history-status" role="status" aria-live="polite">Connect Instagram to sync older chats.</p>
         <p class="identity-note">
@@ -787,6 +786,20 @@
         if (!response.ok) throw new Error(data.error || 'Preview unavailable');
         return data;
       }
+      const previewObjectUrls = new Set();
+      function releasePreviewSource(url) {
+        if (previewObjectUrls.delete(url)) URL.revokeObjectURL(url);
+      }
+      async function previewSource(info, id) {
+        if (info.transport !== 'local') return info.url;
+        const path = `/api/previews/${encodeURIComponent(id)}/content`;
+        if (info.url !== path) throw new Error('Invalid preview location.');
+        const response = await fetch(path, { headers: { 'X-Preview-Request': '1' }, cache: 'no-store' });
+        if (!response.ok) throw new Error('Preview expired, was deleted, or is unavailable. Try Reload preview.');
+        const url = URL.createObjectURL(await response.blob());
+        previewObjectUrls.add(url);
+        return url;
+      }
       function addPreviews(body, event) {
         if (!event.previews?.length) {
           if (['image', 'video', 'audio'].includes(event.kind)) {
@@ -812,6 +825,7 @@
           reload.type = remove.type = 'button';
           reload.textContent = 'Reload preview';
           remove.textContent = 'Delete preview';
+          let currentSource;
           async function loadPreview() {
             if (!preview.id) {
               note.textContent =
@@ -824,6 +838,7 @@
             try {
               const info = await previewRequest(preview.id);
               if (!info.url) {
+                releasePreviewSource(currentSource);
                 holder.replaceChildren();
                 note.textContent =
                   info.state === 'deleted'
@@ -832,6 +847,8 @@
                     ? 'Deletion pending. Try Delete preview again.'
                     : info.state === 'expired'
                     ? 'Preview expired (seven-day retention).'
+                    : info.state === 'unavailable'
+                    ? 'The saved preview is unavailable. Try Sync chat history to recover it if Instagram still provides it.'
                     : 'Preview is not available yet.';
                 remove.disabled = info.state === 'deleted';
                 return;
@@ -840,7 +857,10 @@
                 preview.kind === 'image' ? 'img' : preview.kind === 'video' ? 'video' : 'audio',
               );
               media.referrerPolicy = 'no-referrer';
-              media.src = info.url;
+              const source = await previewSource(info, preview.id);
+              releasePreviewSource(currentSource);
+              currentSource = source;
+              media.src = source;
               if (preview.kind === 'image') {
                 media.alt = `Image sent by ${event.source}`;
                 media.loading = 'lazy';
@@ -854,13 +874,17 @@
                       full = document.createElement('img'),
                       close = document.createElement('button');
                     dialog.className = 'preview-dialog';
-                    full.src = fresh.url;
+                    const enlargedSource = await previewSource(fresh, preview.id);
+                    full.src = enlargedSource;
                     full.alt = media.alt;
                     full.referrerPolicy = 'no-referrer';
                     close.textContent = 'Close image';
                     close.type = 'button';
                     close.addEventListener('click', () => dialog.close());
-                    dialog.addEventListener('close', () => dialog.remove());
+                    dialog.addEventListener('close', () => {
+                      releasePreviewSource(enlargedSource);
+                      dialog.remove();
+                    });
                     dialog.append(close, full);
                     document.body.append(dialog);
                     dialog.showModal();
@@ -892,11 +916,12 @@
           }
           reload.addEventListener('click', loadPreview);
           remove.addEventListener('click', async () => {
-            if (!window.confirm('Permanently delete this Azure media preview? The message and analysis will remain.'))
+            if (!window.confirm('Permanently delete this saved media preview? The message and analysis will remain.'))
               return;
             remove.disabled = true;
             try {
               await previewRequest(preview.id, 'DELETE');
+              releasePreviewSource(currentSource);
               holder.replaceChildren();
               note.textContent = 'Preview deleted.';
               reload.disabled = true;
@@ -957,6 +982,7 @@
               (filter === 'media' && ['image', 'video', 'audio'].includes(e.kind)) ||
               e.kind === filter,
           );
+        for (const url of [...previewObjectUrls]) releasePreviewSource(url);
         eventList.replaceChildren();
         if (!shown.length) {
           const empty = document.createElement('div');

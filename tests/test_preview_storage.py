@@ -13,7 +13,7 @@ from azure.core.exceptions import ResourceNotFoundError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'examples'))
 import dashboard
-from preview_storage import PreviewStore, media_type
+from preview_storage import PreviewStore, LocalPreviewStore, media_type
 
 
 def picture():
@@ -110,9 +110,43 @@ class PreviewTests(unittest.TestCase):
             with self.assertRaises((ValueError, OSError)):
                 media_type(b'<svg onload="bad()"/>', kind)
 
-    def test_disabled_storage_keeps_monitor_usable(self):
-        store = PreviewStore(lambda key, default='': default)
-        self.assertEqual(store.capture('a', 'e', 0, 'image', picture())['state'], 'disabled')
+    def test_no_cloud_configuration_saves_local_preview(self):
+        store = PreviewStore(lambda key, default='': default, Path(self.folder.name) / 'local.sqlite3', clock=lambda: self.now)
+        self.assertIsInstance(store, LocalPreviewStore)
+        preview = store.capture('a', 'e', 0, 'image', picture())
+        self.assertEqual(preview['state'], 'available')
+        self.assertEqual(store.read('a', preview['id']), (picture(), 'image/png'))
+        self.assertEqual(store.link('a', preview['id'])['transport'], 'local')
+        with self.assertRaises(KeyError):
+            store.read('other-account', preview['id'])
+        store.delete('a', preview['id'])
+        self.assertEqual(store.capture('a', 'e', 0, 'image', picture())['state'], 'deleted')
+        with self.assertRaises(KeyError):
+            store.read('a', preview['id'])
+
+    def test_local_preview_expiry_and_cleanup(self):
+        path = Path(self.folder.name) / 'local.sqlite3'
+        store = LocalPreviewStore(path, lambda: self.now)
+        preview = store.capture('a', 'e', 0, 'image', picture())
+        self.now += 7 * 86400 + 1
+        self.assertNotIn('url', store.link('a', preview['id']))
+        with self.assertRaises(KeyError):
+            store.read('a', preview['id'])
+        LocalPreviewStore(path, lambda: self.now)
+        self.assertFalse(store.blob(store.row('a', preview['id'])).path.exists())
+        self.assertEqual(store.capture('a', 'e', 0, 'image', picture())['state'], 'expired')
+
+    def test_local_content_route_requires_owner_and_local_request(self):
+        store = LocalPreviewStore(Path(self.folder.name) / 'local.sqlite3', lambda: self.now)
+        preview = store.capture('a', 'e', 0, 'image', picture())
+        path = '/api/previews/' + preview['id']
+        headers = {'Host': '127.0.0.1:8765', 'X-Preview-Request': '1'}
+        with patch.object(dashboard, 'PreviewStore', return_value=store):
+            result, status = dashboard.preview_action(headers, {'user_id': 'a'}, path, 'CONTENT')
+            self.assertEqual((result, status), ((picture(), 'image/png'), 200))
+            self.assertEqual(dashboard.preview_action({}, {'user_id': 'a'}, path, 'CONTENT')[1], 403)
+            self.assertEqual(dashboard.preview_action(headers, {}, path, 'CONTENT')[1], 401)
+            self.assertEqual(dashboard.preview_action(headers, {'user_id': 'other'}, path, 'CONTENT')[1], 404)
 
     def test_preview_route_rejects_cross_site_tunnel_and_rebinding(self):
         valid = {'Host': '127.0.0.1:8765', 'X-Preview-Request': '1'}

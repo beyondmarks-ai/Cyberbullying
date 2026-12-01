@@ -2,7 +2,7 @@
 
 A local dashboard for reviewing Instagram messages, comments, images, voice notes, and videos for potential cyberbullying—with original-content previews and evidence-based AI assessments.
 
-Built with Python, Meta's official Instagram API, Azure OpenAI, Gemini, Sarvam, and private Azure Blob Storage. Cloud CLIs are **not required at runtime**; the application uses API keys.
+Built with Python, Meta's official Instagram API, Azure OpenAI, Gemini, Sarvam, and local or private Azure preview storage. Cloud CLIs are **not required at runtime**; the application uses API keys.
 
 > [!IMPORTANT]
 > This is a screening and human-review tool, not a perfect detector or an autonomous moderation system. Models can miss abuse, misunderstand language, or flag innocent content. Review the evidence before taking action against anyone.
@@ -28,18 +28,18 @@ Built with Python, Meta's official Instagram API, Azure OpenAI, Gemini, Sarvam, 
 - **Independent text checks:** Azure and Gemini assess text separately; disagreement goes to human review.
 - **Native media analysis:** Gemini examines images, audio, and overlapping video segments. Sarvam supplies supplementary transcripts.
 - **Explainable cards:** summaries, severity, model confidence, evidence, language labels, uncertainties, and segment results.
-- **Private previews:** short-lived read-only links, seven-day expiry, Azure lifecycle cleanup, and manual deletion.
+- **Original previews:** images and downloadable stickers save on this computer by default. Optional private Azure storage uses short-lived read-only links. Both modes enforce account ownership, seven-day expiry and manual deletion.
 - **Official Instagram login:** account-scoped history, signed webhooks, polling, and token refresh support.
 - **Chat history:** manually import available older conversations, filter by chat, and recover available previews without losing previous AI results.
 - **Double-click Windows setup:** checks/installs Python, FFmpeg and Python packages, opens a local credential form, then starts the dashboard and matching Cloudflare tunnel.
 
-| Card state | Meaning |
-| --- | --- |
-| Potential bullying | Evidence of possible abuse. Review it; this is not a definitive finding about a person. |
-| Needs review | Meaning, context, coverage, or model agreement is uncertain. |
-| No bullying detected | No abuse identified in the assessed content—not a guarantee that it is harmless. |
-| Analysis unavailable | The content could not be assessed. It is not classified as safe. |
-| Not analyzed | Imported history has no existing AI assessment. Importing it does not run AI or mark it safe. |
+| Card state           | Meaning                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| Potential bullying   | Evidence of possible abuse. Review it; this is not a definitive finding about a person.       |
+| Needs review         | Meaning, context, coverage, or model agreement is uncertain.                                  |
+| No bullying detected | No abuse identified in the assessed content—not a guarantee that it is harmless.              |
+| Analysis unavailable | The content could not be assessed. It is not classified as safe.                              |
+| Not analyzed         | Imported history has no existing AI assessment. Importing it does not run AI or mark it safe. |
 
 The app does **not** automatically delete Instagram messages, hide comments, reply, block users, or report accounts.
 
@@ -62,13 +62,13 @@ For **Windows 10/11, 64-bit** with an internet connection:
 
 ### What you or your administrator must provide
 
-| Requirement | Why it is needed |
-| --- | --- |
-| Instagram Professional account + Meta app | Official access to the account's messages/comments. Testers must have the required roles/invitations; public users require the relevant Meta approval/live setup. |
-| Azure OpenAI endpoint, deployment, API key | Text checks and visual-analysis fallback. |
-| Gemini or Vertex Express API key + model | Image, audio, video, and independent text analysis. |
-| Sarvam API key (recommended) | Supplementary speech transcription. |
-| Private Azure storage + key (for previews) | Save images/audio/video for seven days. The administrator must configure privacy and lifecycle cleanup; see the storage section. |
+| Requirement                                | Why it is needed                                                                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Instagram Professional account + Meta app  | Official access to the account's messages/comments. Testers must have the required roles/invitations; public users require the relevant Meta approval/live setup. |
+| Azure OpenAI endpoint, deployment, API key | Text checks and visual-analysis fallback.                                                                                                                         |
+| Gemini or Vertex Express API key + model   | Image, audio, video, and independent text analysis.                                                                                                               |
+| Sarvam API key (recommended)               | Supplementary speech transcription.                                                                                                                               |
+| Private Azure storage + key (for previews) | Save images/audio/video for seven days. The administrator must configure privacy and lifecycle cleanup; see the storage section.                                  |
 
 You cannot copy just the project to a different PC and expect cloud credentials, Instagram login, or local history to appear there. Ask your administrator to provide credentials **securely**; never upload `.env`, tokens, or chat history to GitHub. A Meta app's shared webhook configuration also means changing its callback to a second PC can stop deliveries to the first PC. Use one active receiver, or a properly designed shared deployment.
 
@@ -171,25 +171,25 @@ Keep the launcher window open. **Ctrl+C** stops the services it started. A busy 
 
 See [.env.example](.env.example) for the complete template.
 
-| Variable | Purpose / default |
-| --- | --- |
-| `IG_APP_ID` | Instagram Login App ID. |
-| `IG_APP_SECRET` | Instagram Login App Secret. Keep private. |
-| `IG_REDIRECT_URI` | HTTPS URL ending in `/auth/instagram/callback`; updated by the tunnel launcher. |
-| `IG_WEBHOOK_URL` | HTTPS URL ending in `/webhooks/instagram`; updated by the tunnel launcher. |
-| `IG_POLL_SECONDS` | Poll interval; default `60`, minimum `30`. |
-| `AZURE_OPENAI_KEY` | Azure OpenAI resource key. |
-| `AZURE_OPENAI_ENDPOINT` | Matching endpoint, such as `https://YOUR-RESOURCE.openai.azure.com`. |
-| `AZURE_OPENAI_DEPLOYMENT` | Vision/structured-output deployment name; default `gpt-4o`. |
-| `GEMINI_API_PROVIDER` | `gemini` (default) or `vertex-express`. |
-| `GEMINI_API_KEY` | Key authorized for the selected Google API. |
-| `GEMINI_MODEL` | Available model ID; default `gemini-2.5-flash`. |
-| `SARVAM_API_KEY` | Supplementary speech-to-text key. Native audio analysis can continue if transcription fails. |
-| `MODERATION_TEXT_SECOND_OPINION` | Default `true`; set `false` for Azure-only text checks at lower cost. |
-| `MODERATION_MAX_MEDIA_SECONDS` | Default `600` seconds per attachment; clamped to `60–1800`. |
-| `AZURE_STORAGE_ACCOUNT` | Storage account name; needed for saved previews. |
-| `AZURE_STORAGE_CONTAINER` | Private preview container; default `instagram-previews`. |
-| `AZURE_STORAGE_KEY` | Storage account key; needed for saved previews. |
+| Variable                         | Purpose / default                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `IG_APP_ID`                      | Instagram Login App ID.                                                                      |
+| `IG_APP_SECRET`                  | Instagram Login App Secret. Keep private.                                                    |
+| `IG_REDIRECT_URI`                | HTTPS URL ending in `/auth/instagram/callback`; updated by the tunnel launcher.              |
+| `IG_WEBHOOK_URL`                 | HTTPS URL ending in `/webhooks/instagram`; updated by the tunnel launcher.                   |
+| `IG_POLL_SECONDS`                | Poll interval; default `60`, minimum `30`.                                                   |
+| `AZURE_OPENAI_KEY`               | Azure OpenAI resource key.                                                                   |
+| `AZURE_OPENAI_ENDPOINT`          | Matching endpoint, such as `https://YOUR-RESOURCE.openai.azure.com`.                         |
+| `AZURE_OPENAI_DEPLOYMENT`        | Vision/structured-output deployment name; default `gpt-4o`.                                  |
+| `GEMINI_API_PROVIDER`            | `gemini` (default) or `vertex-express`.                                                      |
+| `GEMINI_API_KEY`                 | Key authorized for the selected Google API.                                                  |
+| `GEMINI_MODEL`                   | Available model ID; default `gemini-2.5-flash`.                                              |
+| `SARVAM_API_KEY`                 | Supplementary speech-to-text key. Native audio analysis can continue if transcription fails. |
+| `MODERATION_TEXT_SECOND_OPINION` | Default `true`; set `false` for Azure-only text checks at lower cost.                        |
+| `MODERATION_MAX_MEDIA_SECONDS`   | Default `600` seconds per attachment; clamped to `60–1800`.                                  |
+| `AZURE_STORAGE_ACCOUNT`          | Storage account name; needed for saved previews.                                             |
+| `AZURE_STORAGE_CONTAINER`        | Private preview container; default `instagram-previews`.                                     |
+| `AZURE_STORAGE_KEY`              | Storage account key; needed for saved previews.                                              |
 
 The monitor loads explicit values from the project's `.env` ahead of inherited environment variables. The dashboard/launcher settings reader checks the process environment first, so remove conflicting inherited values when troubleshooting. Restart after changing settings.
 
@@ -201,11 +201,11 @@ Storage is optional: analysis can run without it, but media previews will not be
 
 Expand **Admin setup for comments and messages** in the dashboard. Copy these values exactly:
 
-| Dashboard value | Destination in Meta |
-| --- | --- |
+| Dashboard value    | Destination in Meta                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------- |
 | Login redirect URL | Instagram → API setup with Instagram login → Business login settings → allowed redirect URLs. |
-| Callback URL | Instagram webhook configuration → Callback URL. |
-| Verify token | The webhook configuration's Verify token field. |
+| Callback URL       | Instagram webhook configuration → Callback URL.                                               |
+| Verify token       | The webhook configuration's Verify token field.                                               |
 
 Save the allowed redirect URL. Verify/save the webhook callback and enable the `comments` and `messages` subscriptions required by your setup. Meta's exact labels can vary.
 
@@ -245,6 +245,14 @@ Changing Meta's webhook callback moves delivery to the new receiver; it does not
 
 ## Set up private Azure previews
 
+### Previews without an Azure storage account
+
+Leave `AZURE_STORAGE_ACCOUNT` and `AZURE_STORAGE_KEY` empty to save original attachments on the dashboard computer. New images and stickers with a downloadable URL from Instagram appear automatically, even if AI analysis fails. Local preview bytes and their ownership/expiry index stay in the ignored `tools/accounts/previews-local/` and `previews-local.sqlite3`. Access is local-only and checked against the connected account. Expired bytes are cleaned up when the local store is opened; deletion tombstones prevent routine imports from restoring deleted media.
+
+After updating an existing installation, click **Sync chat history** to recover older attachments still available through Instagram. Missing original files, expired provider URLs, and unsupported messages cannot be reconstructed. The parser accepts image, sticker and history attachment URL shapes while preserving unavailable attachment slots. A sticker ID alone is not a downloadable picture; shares may contain only a post URL. The dashboard explains unavailable content instead of showing it as a successfully captured image.
+
+Abusive findings use red cards and badges, including findings that also need review. Review-only findings remain amber.
+
 ### One-time cloud setup
 
 Use a **dedicated** preview storage account so lifecycle/deletion settings cannot affect unrelated files:
@@ -272,12 +280,12 @@ This command sets the account's management policy: **do not apply it blindly to 
 
 ### Preview behavior and retention
 
-- Attachments are uploaded before analysis, so a classifier failure does not discard a successfully saved preview.
+- Attachments are saved before analysis, so a classifier failure does not discard a successfully saved preview.
 - Images open larger on click; audio/video use browser controls. Unsupported browser codecs may not play.
-- Links grant **read-only access to one blob**, over HTTPS, for **at most five minutes**. Use **Reload preview** if a link expires.
+- Azure links grant **read-only access to one blob**, over HTTPS, for **at most five minutes**. Local previews use account-checked requests from the dashboard. Use **Reload preview** to retry retrieval.
 - The application stops issuing access **seven days after initial capture**. Retries do not extend expiry.
 - Azure lifecycle deletion is asynchronous; physical deletion is **not guaranteed at the exact expiry second**.
-- **Delete preview** removes the cloud media, not the Instagram message, original text, analysis, or event record.
+- **Delete preview** removes the saved media, not the Instagram message, original text, analysis, or event record.
 - Deletion is not recoverable through this dashboard. Already downloaded/browser-held copies cannot be revoked.
 - Use **Sync chat history** to recover available older chat attachments and previews on existing post cards. Expired Instagram source links cannot be reconstructed; deleted/expired saved previews are not re-uploaded by sync.
 
@@ -312,7 +320,7 @@ When migrating from the earlier CLI-based version:
 
 - Add `AZURE_OPENAI_KEY`, `GEMINI_API_KEY`, `GEMINI_API_PROVIDER`, and `GEMINI_MODEL`.
 - Keep Instagram settings, the matching Azure endpoint/deployment, and the Sarvam key.
-- Add the three `AZURE_STORAGE_*` settings for previews.
+- Leave the Azure storage account/key empty for local previews, or configure the three `AZURE_STORAGE_*` settings for private cloud previews.
 - `AZURE_OPENAI_GROUP`, `AZURE_OPENAI_RESOURCE`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, and `GOOGLE_VIDEO_MODEL` are no longer used by the Python monitor.
 - Re-register any new tunnel URLs in Meta. Cloud CLI logins do not transfer to another PC—and are no longer needed at runtime.
 
@@ -336,15 +344,15 @@ flowchart LR
     B -->|Short-lived read link| D
 ```
 
-| Input | Processing and limits |
-| --- | --- |
-| Text/comments | Independent Azure and Gemini checks by default. Disagreement or an incomplete second opinion goes to review. |
-| Images | All images processed in batches of up to six, prepared at up to 2048px. Azure vision is the fallback. |
-| Voice | Native Gemini audio; a Sarvam transcript is supplementary, not mandatory. |
-| Video | Overlapping 60-second segments with two seconds of overlap; up to ten minutes per attachment by default. |
-| Supplementary transcript | First 60 seconds, split into chunks of up to 25 seconds for Sarvam. |
-| Oversized/partial media | Downloads limited to 50 MB per attachment. Unassessed portions and failed segments are surfaced. |
-| Animated images | May have a preview, but are not silently classified using only their first frame; supply as video for timed analysis. |
+| Input                    | Processing and limits                                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Text/comments            | Independent Azure and Gemini checks by default. Disagreement or an incomplete second opinion goes to review.          |
+| Images                   | All images processed in batches of up to six, prepared at up to 2048px. Azure vision is the fallback.                 |
+| Voice                    | Native Gemini audio; a Sarvam transcript is supplementary, not mandatory.                                             |
+| Video                    | Overlapping 60-second segments with two seconds of overlap; up to ten minutes per attachment by default.              |
+| Supplementary transcript | First 60 seconds, split into chunks of up to 25 seconds for Sarvam.                                                   |
+| Oversized/partial media  | Downloads limited to 50 MB per attachment. Unassessed portions and failed segments are surfaced.                      |
+| Animated images          | May have a preview, but are not silently classified using only their first frame; supply as video for timed analysis. |
 
 Azure uses strict structured outputs. Gemini uses a response schema and retries an incomplete result once with a larger output budget. Technical failures remain eligible for retry; completed history is **not automatically re-scored** after a code/model change.
 
@@ -358,15 +366,15 @@ Sensitive screening routes uncertain cases to review rather than silently treati
 
 ## Data, privacy, and costs
 
-| Data | Location / handling |
-| --- | --- |
-| Credentials | Ignored local `.env` or process environment. Never commit or share in chat. |
-| Instagram tokens | Local `tools/accounts/` with expiry metadata. Treat as secrets. |
-| Text, analysis, event history | Account-scoped local files; not removed by preview expiry/deletion. |
-| Preview ownership, expiry, deletion tombstones | Local `tools/accounts/previews.sqlite3`; metadata only, not media bytes. |
-| Saved preview media | Private Azure Blob Storage with the retention policy described above. |
-| Conversion files | Temporary local files removed after normal processing. |
-| Launcher logs/downloads | Ignored `.runtime/`; logs can contain private content or diagnostics. |
+| Data                                           | Location / handling                                                                                                     |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Credentials                                    | Ignored local `.env` or process environment. Never commit or share in chat.                                             |
+| Instagram tokens                               | Local `tools/accounts/` with expiry metadata. Treat as secrets.                                                         |
+| Text, analysis, event history                  | Account-scoped local files; not removed by preview expiry/deletion.                                                     |
+| Preview ownership, expiry, deletion tombstones | `tools/accounts/previews.sqlite3` for Azure, or `previews-local.sqlite3` for local previews.                            |
+| Saved preview media                            | `tools/accounts/previews-local/` by default, or private Azure Blob Storage when configured; seven-day access retention. |
+| Conversion files                               | Temporary local files removed after normal processing.                                                                  |
+| Launcher logs/downloads                        | Ignored `.runtime/`; logs can contain private content or diagnostics.                                                   |
 
 Preview API routes reject tunnel/cross-site access and check the current account's ownership. SAS links are never persisted in event logs; anyone holding an unexpired link can read that one blob. The storage account key has broader powers and must remain private.
 
@@ -378,24 +386,24 @@ Instagram content is sent to the configured AI providers and, when enabled, Azur
 
 ## Troubleshooting
 
-| Symptom | What to check |
-| --- | --- |
-| `Start Instagram login from the local dashboard` | Open `http://127.0.0.1:8765` on the server PC. Ensure the tunnel reaches this same process; do not reuse another PC's URL. |
-| `Invalid redirect_uri` | Meta's registered URL must exactly match the current HTTPS login redirect URL, including its path. |
-| Tunnel DNS/site unreachable | The old quick tunnel may have stopped. Start the launcher and register the new URLs in Meta. |
-| Port 8765 already in use | Stop the existing dashboard/launcher first; do not start a second copy. |
-| Connected, but no DMs/comments | Check webhook verification, subscriptions, permissions, accepted tester roles, and sender eligibility. Local connectivity does not prove Meta is delivering events. |
-| `Monitor stopped` | Read logs for the actual startup failure. Reconnect if Instagram authorization expired/revoked; check dependencies/configuration too. |
-| AI analysis unavailable | Check matching keys/endpoints/models and FFmpeg/FFprobe. The combined warning does not mean every provider failed. |
-| Provider HTTP 401/403 | Check key validity, permissions, API restrictions, and whether the key matches the service. |
-| Provider HTTP 404 | Check the Azure deployment name or Google model availability. |
-| Provider HTTP 429 | Check quota/rate limits/billing; pause repeated scans while resolving it. |
-| `No module named azure` | Install updated `requirements.txt` using this project's `.venv` Python. |
-| No preview on an old card | Click **Sync chat history**. Only attachments still provided by Instagram can be recovered; check the card's unavailable/expired explanation. |
-| Preview unavailable | Check storage settings, private container existence, key access, and media format/size. |
-| Preview expired | Seven-day retention may have elapsed. For a five-minute playback-link expiry, try **Reload preview**. |
-| Deletion pending | Retry **Delete preview**; the local record is protected against re-upload while deletion is pending. |
-| New cards wait during playback | Pause/end the media; refresh intentionally avoids interrupting playback. |
+| Symptom                                          | What to check                                                                                                                                                                                                  |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Start Instagram login from the local dashboard` | Open `http://127.0.0.1:8765` on the server PC. Ensure the tunnel reaches this same process; do not reuse another PC's URL.                                                                                     |
+| `Invalid redirect_uri`                           | Meta's registered URL must exactly match the current HTTPS login redirect URL, including its path.                                                                                                             |
+| Tunnel DNS/site unreachable                      | The old quick tunnel may have stopped. Start the launcher and register the new URLs in Meta.                                                                                                                   |
+| Port 8765 already in use                         | Stop the existing dashboard/launcher first; do not start a second copy.                                                                                                                                        |
+| Connected, but no DMs/comments                   | Check webhook verification, subscriptions, permissions, accepted tester roles, and sender eligibility. Local connectivity does not prove Meta is delivering events.                                            |
+| `Monitor stopped`                                | Read logs for the actual startup failure. Reconnect if Instagram authorization expired/revoked; check dependencies/configuration too.                                                                          |
+| AI analysis unavailable                          | Check matching keys/endpoints/models and FFmpeg/FFprobe. The combined warning does not mean every provider failed.                                                                                             |
+| Provider HTTP 401/403                            | Check key validity, permissions, API restrictions, and whether the key matches the service.                                                                                                                    |
+| Provider HTTP 404                                | Check the Azure deployment name or Google model availability.                                                                                                                                                  |
+| Provider HTTP 429                                | Check quota/rate limits/billing; pause repeated scans while resolving it.                                                                                                                                      |
+| `No module named azure`                          | Install updated `requirements.txt` using this project's `.venv` Python.                                                                                                                                        |
+| No preview on an old card                        | Click **Sync chat history**. Only attachments still provided by Instagram can be recovered; check the card's unavailable/expired explanation.                                                                  |
+| Preview unavailable                              | For older items, use Sync chat history. New previews save locally if both Azure storage account/key are empty. With Azure enabled, check the private container/key. Instagram must provide downloadable media. |
+| Preview expired                                  | Seven-day retention may have elapsed. For a five-minute playback-link expiry, try **Reload preview**.                                                                                                          |
+| Deletion pending                                 | Retry **Delete preview**; the local record is protected against re-upload while deletion is pending.                                                                                                           |
+| New cards wait during playback                   | Pause/end the media; refresh intentionally avoids interrupting playback.                                                                                                                                       |
 
 For launcher-started sessions:
 
@@ -488,9 +496,10 @@ checks, stopping, retention, and the limits of username matching.
 
 [MIT](LICENSE). Existing copyright and attribution notices are retained.
 
-<!-- beyond-marks-credit:start -->
----
+## <!-- beyond-marks-credit:start -->
+
 ### Built by Beyond Marks AI Academy
 
 Developed by **Rakesh Kumar** at [Beyond Marks AI Academy](https://beyondmarks.ai).
+
 <!-- beyond-marks-credit:end -->

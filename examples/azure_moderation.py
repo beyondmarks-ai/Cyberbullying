@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 from PIL import Image, ImageOps
+from instagram_media import download_attachment
 
 
 SYSTEM_PROMPT = """You are a safety classifier. Detect targeted bullying, harassment, humiliation,
@@ -316,14 +317,7 @@ class AzureModerator:
             return output.getvalue()
 
     async def download(self, url):
-        data = bytearray()
-        async with self.http.stream("GET", str(url)) as response:
-            response.raise_for_status()
-            async for chunk in response.aiter_bytes():
-                data.extend(chunk)
-                if len(data) > 50 * 1024 * 1024:
-                    raise ValueError("Instagram media exceeds the 50 MB analysis limit")
-        return bytes(data)
+        return await download_attachment(self.http, url)
 
     @staticmethod
     def _video_frames(data):

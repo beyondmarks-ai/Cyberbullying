@@ -23,7 +23,7 @@ ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT / 'examples'))
 from instagram_store import account_path, write_json, webhook_items
 from instagram_api import GRAPH_ROOT, resource_path
-from preview_storage import PreviewStore
+from preview_storage import PreviewStore, LocalPreviewStore
 from history_sync import HistorySyncManager, read_history, read_live_events
 from sender_profiles import enrich_sender, load_profiles
 from student_test import VisitStore, start_collector
@@ -237,9 +237,20 @@ def preview_action(headers, account, path, method='GET'):
     try:
         store = PreviewStore(setting)
         if not store.enabled:
-            return {'error': 'Azure preview storage is not configured.'}, 503
+            return {'error': 'Preview storage is not available.'}, 503
+        if store.row(account['user_id'], preview_id) is None and not isinstance(store, LocalPreviewStore):
+            local = LocalPreviewStore()
+            if local.row(account['user_id'], preview_id) is not None:
+                store.close()
+                store = local
+            else:
+                local.close()
         if method == 'DELETE':
             return store.delete(account['user_id'], preview_id), 200
+        if method == 'CONTENT':
+            if not isinstance(store, LocalPreviewStore):
+                return {'error': 'Preview not found.'}, 404
+            return store.read(account['user_id'], preview_id), 200
         return store.link(account['user_id'], preview_id), 200
     except KeyError:
         return {'error': 'Preview not found.'}, 404
@@ -385,6 +396,19 @@ def main():
                 data, status = history_action(self.headers, account, history_manager)
                 return self.send_json(data, status)
             if path.startswith('/api/previews/'):
+                if path.endswith('/content'):
+                    data, status = preview_action(self.headers, account, path[:-len('/content')], 'CONTENT')
+                    if status != 200:
+                        return self.send_json(data, status)
+                    content, mime = data
+                    self.send_response(200)
+                    self.send_header('Content-Type', mime)
+                    self.send_header('Content-Length', str(len(content)))
+                    self.send_header('Cache-Control', 'private, no-store')
+                    self.send_header('X-Content-Type-Options', 'nosniff')
+                    self.end_headers()
+                    self.wfile.write(content)
+                    return
                 data, status = preview_action(self.headers, account, path)
                 return self.send_json(data, status)
             if self.path == "/api/status":

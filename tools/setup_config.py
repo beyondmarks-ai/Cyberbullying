@@ -115,7 +115,7 @@ def configure(path):
         saved = True
         window.destroy()
     ttk.Label(form, text='Next: the dashboard shows two URLs to save in Meta. Enable messages and comments.\n'
-              'For previews, your administrator must also configure private Azure storage and retention.').grid(row=15, column=0, columnspan=2, sticky='w', pady=12)
+              'Previews save on this computer. Azure storage is optional; leave its account/key empty for local previews.').grid(row=15, column=0, columnspan=2, sticky='w', pady=12)
     ttk.Button(form, text='Save and continue', command=save).grid(row=16, column=0, columnspan=2, sticky='e', pady=10)
     window.mainloop()
     return saved

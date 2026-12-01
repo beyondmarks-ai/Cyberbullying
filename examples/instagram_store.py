@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from instagram_media import attachment_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNTS = ROOT / 'tools/accounts'
@@ -38,10 +39,9 @@ def webhook_items(payload):
             message = event.get('message', {})
             if not message.get('mid') or message.get('is_echo') or str(event.get('sender', {}).get('id')) == account:
                 continue
-            assets = [(a.get('payload', {}).get('url'), a.get('type'))
-                      for a in message.get('attachments', []) if a.get('type') in {'image', 'video', 'audio'}]
-            assets = [(url, kind) for url, kind in assets if url]
-            yield account, {'id': 'dm:'+message['mid'], 'kind': assets[0][1] if assets else 'dm',
+            assets = [(url, kind) for kind, url in attachment_assets(message)]
+            kind = next((kind for _, kind in assets if kind in {'image', 'video', 'audio'}), 'dm')
+            yield account, {'id': 'dm:'+message['mid'], 'kind': kind,
                             'source': str(event.get('sender', {}).get('id', 'unknown')),
                             'sender': {'id': str(event.get('sender', {}).get('id') or ''), 'username': None},
-                            'text': message.get('text', 'Incoming media'), 'media': assets}
+                            'text': message.get('text') or ('Incoming media' if assets else ''), 'media': assets}

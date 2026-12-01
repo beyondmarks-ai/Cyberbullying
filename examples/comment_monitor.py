@@ -51,11 +51,17 @@ def record_event(kind, source, text, analysis, event_id=None, previews=None, ori
 async def moderate(moderator, transcriber, video_moderator, kind, source, text, media=None, event_id=None,
                    preview_store=None, account_id=None, sender=None):
     previews, preview_failed, original_text = [], False, text
+    permanently_unavailable = bool(media) and all(not url for url, _ in media)
     try:
         if not media and not text.strip():
             raise ValueError('Empty event has no assessable content')
         images, timed, transcripts, problems = [], [], [], []
         for index, (url, media_kind) in enumerate(media or []):
+            if not url:
+                previews.append({'kind': media_kind, 'state': 'unavailable',
+                                 'message': 'Instagram did not provide downloadable media for this attachment or sticker.'})
+                problems.append('Instagram did not supply this attachment; its content could not be assessed.')
+                continue
             try:
                 data = await moderator.download(url)
             except Exception:
@@ -71,7 +77,7 @@ async def moderate(moderator, transcriber, video_moderator, kind, source, text, 
                     previews.append({'kind': media_kind, 'state': 'unavailable'})
                     preview_failed = True
                     print(f'Preview storage failed: {type(error).__name__}', file=sys.stderr, flush=True)
-                    SCAN_ERRORS.append('A media preview could not be saved to Azure; it will be retried.')
+                    SCAN_ERRORS.append('A media preview could not be saved; it will be retried.')
             if media_kind == "image":
                 images.append(data)
             elif media_kind in {"audio", "video"}:
@@ -125,9 +131,9 @@ async def moderate(moderator, transcriber, video_moderator, kind, source, text, 
                     analysis = None
             if analysis:
                 results.append(analysis)
-        if not media:
+        if not media or (not images and not timed and text.strip() and text != 'Incoming media'):
             if kind in {'image', 'video', 'audio'}:
-                problems.append('The media content was not supplied by Instagram; only its caption is available.')
+                problems.append('The media content was not supplied by Instagram; only its text is available.')
             calls = [moderator.analyze(text)]
             if os.environ.get('MODERATION_TEXT_SECOND_OPINION', 'true').lower() != 'false' and video_moderator is not None:
                 calls.append(video_moderator.analyze_text(text))
@@ -137,9 +143,14 @@ async def moderate(moderator, transcriber, video_moderator, kind, source, text, 
             if len(valid) != len(assessments):
                 analysis = require_review(analysis, 'One text assessment failed; the independent check is incomplete.', retry=True)
             results.append(analysis)
-        analysis = combine_results(results)
+        if not results and permanently_unavailable:
+            analysis = {'bullying': False, 'severity': 'unknown', 'confidence': 0,
+                        'reason': 'Instagram did not provide downloadable content for this attachment or sticker.',
+                        'categories': [], 'status': 'unavailable', 'needs_review': True}
+        else:
+            analysis = combine_results(results)
         for problem in problems:
-            analysis = require_review(analysis, problem, retry=True)
+            analysis = require_review(analysis, problem, retry=not permanently_unavailable)
         if analysis.get('retry_required'):
             SCAN_ERRORS.append('Some content was only partially assessed and will be retried. See Needs review.')
         text = f"{text}\nTranscript: {transcript}" if transcript else text
@@ -152,7 +163,7 @@ async def moderate(moderator, transcriber, video_moderator, kind, source, text, 
     record_event(kind, source, text, analysis, event_id, previews, original_text, sender)
     label = analysis.get('status', 'unavailable')
     print(f"AI {label}: {source} ({analysis['severity']})", flush=True)
-    return analysis["severity"] != "unknown" and not analysis.get('retry_required', False) and not preview_failed
+    return (analysis['severity'] != 'unknown' or permanently_unavailable) and not analysis.get('retry_required', False) and not preview_failed
 
 
 async def analyze_image_fallback(moderator, images, text):

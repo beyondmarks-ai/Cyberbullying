@@ -1,6 +1,7 @@
-"""Private Azure media; SQLite stores only ownership, expiry and deletion metadata."""
+"""Account-scoped previews in private Azure storage or on the local computer."""
 import hashlib
 import io
+import json
 import os
 import re
 import sqlite3
@@ -8,6 +9,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from azure.storage.blob import BlobServiceClient, BlobSasPermissions, ContentSettings, generate_blob_sas
@@ -43,7 +45,7 @@ def media_type(data, kind):
     raise ValueError('Unsupported preview media format')
 
 
-class PreviewStore:
+class AzurePreviewStore:
     def __init__(self, getter=None, db_path=None, client=None, clock=time.time):
         get = getter or os.environ.get
         self.account = get('AZURE_STORAGE_ACCOUNT', '')
@@ -180,3 +182,96 @@ class PreviewStore:
     def close(self):
         if self.client is not None:
             self.client.close()
+
+
+class LocalBlob:
+    """Local file adapter; names come only from the owner/id hashes in the index."""
+    def __init__(self, root, name):
+        if not re.fullmatch(r'[a-f0-9]{64}/[a-f0-9]{64}', name):
+            raise ValueError('Invalid local preview name')
+        self.path = root / name
+        self.metadata_path = self.path.with_suffix('.json')
+
+    def upload_blob(self, data, overwrite=False, content_settings=None, metadata=None):
+        if overwrite:
+            raise ValueError('Local previews cannot overwrite retained content')
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            raise ResourceExistsError('Preview already saved') from None
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(data)
+            self.metadata_path.write_text(json.dumps(metadata or {}), encoding='utf-8')
+        except Exception:
+            self.path.unlink(missing_ok=True)
+            self.metadata_path.unlink(missing_ok=True)
+            raise
+
+    def get_blob_properties(self):
+        if not self.path.is_file():
+            raise ResourceNotFoundError('Preview unavailable')
+        metadata = json.loads(self.metadata_path.read_text(encoding='utf-8')) if self.metadata_path.exists() else {}
+        return SimpleNamespace(metadata=metadata)
+
+    def delete_blob(self, **kwargs):
+        self.path.unlink(missing_ok=True)
+        self.metadata_path.unlink(missing_ok=True)
+
+
+class LocalBlobService:
+    def __init__(self, root):
+        self.root = root
+
+    def get_blob_client(self, container, name):
+        return LocalBlob(self.root, name)
+
+    def close(self):
+        pass
+
+
+class LocalPreviewStore(AzurePreviewStore):
+    def __init__(self, db_path=None, clock=time.time):
+        index = Path(db_path or ROOT / 'tools/accounts/previews-local.sqlite3')
+        settings = {'AZURE_STORAGE_ACCOUNT': 'localpreviews', 'AZURE_STORAGE_KEY': 'local-only',
+                    'AZURE_STORAGE_CONTAINER': 'previews'}
+        super().__init__(settings.get, index, LocalBlobService(index.parent / 'previews-local'), clock)
+        # Keep expiry/deletion tombstones, but remove expired original bytes on access.
+        with self.db() as db:
+            expired = db.execute("SELECT * FROM previews WHERE expires<=? AND state!='pending'", (clock(),)).fetchall()
+        for row in expired:
+            self._delete_blob(row)
+
+    def link(self, account_id, preview_id):
+        row = self.row(account_id, preview_id)
+        if row is None:
+            raise KeyError('Preview not found')
+        result = self.descriptor(row)
+        if result['state'] == 'available':
+            try:
+                self.blob(row).get_blob_properties()
+            except ResourceNotFoundError:
+                result['state'] = 'unavailable'
+            else:
+                result.update(url=f'/api/previews/{preview_id}/content', transport='local', mime=row['mime'])
+        return result
+
+    def read(self, account_id, preview_id):
+        row = self.row(account_id, preview_id)
+        if row is None or self.descriptor(row)['state'] != 'available':
+            raise KeyError('Preview not found')
+        try:
+            data = self.blob(row).path.read_bytes()
+        except FileNotFoundError:
+            raise KeyError('Preview not found') from None
+        return data, row['mime']
+
+
+def PreviewStore(getter=None, db_path=None, client=None, clock=time.time):
+    get = getter or os.environ.get
+    if not get('AZURE_STORAGE_ACCOUNT', '') and not get('AZURE_STORAGE_KEY', ''):
+        return LocalPreviewStore(db_path, clock)
+    if not get('AZURE_STORAGE_ACCOUNT', '') or not get('AZURE_STORAGE_KEY', ''):
+        raise ValueError('Configure both the Azure storage account and key, or leave both empty for local previews')
+    return AzurePreviewStore(getter, db_path, client, clock)

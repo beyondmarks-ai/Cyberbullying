@@ -5,7 +5,6 @@ import json
 import threading
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -13,6 +12,7 @@ from instagram_graph import InstagramGraph
 from instagram_store import account_path, write_json
 from preview_storage import PreviewStore, MAX_BYTES
 from sender_profiles import SenderProfiles, sender_label
+from instagram_media import attachment_assets, allowed_media_url, download_attachment
 
 MAX_CONVERSATIONS = 20
 MAX_PER_CONVERSATION = 50
@@ -47,23 +47,7 @@ def read_live_events(account_id):
 
 def attachments(message):
     """Retain unavailable attachment slots so indexes cannot shift between retries."""
-    raw = message.get('attachments', {}) or {}
-    rows = raw.get('data', []) if isinstance(raw, dict) else []
-    result = []
-    for item in rows:
-        if not isinstance(item, dict):
-            result.append(('media', None))
-            continue
-        for field, kind in (('image_data', 'image'), ('video_data', 'video'), ('audio_data', 'audio')):
-            if field in item:
-                nested = item.get(field) or {}
-                result.append((kind, nested.get('url') if isinstance(nested, dict) else None))
-                break
-        else:
-            mime = str(item.get('mime_type', ''))
-            kind = mime.split('/')[0] if mime.split('/')[0] in {'image', 'video', 'audio'} else 'media'
-            result.append((kind, item.get('file_url') or item.get('url')))
-    return result
+    return attachment_assets(message)
 
 
 def is_self(person, account):
@@ -93,34 +77,6 @@ def history_event(message, conversation, account):
             'conversation_id': str(conversation['id']), 'conversation_label': label,
             'sender': {'id': str(sender.get('id') or ''), 'username': sender.get('username'), 'full_name': sender.get('name') or ''},
             'history_imported': True, 'analysis': None, 'previews': []}, media
-
-
-def allowed_media_url(url):
-    if not isinstance(url, str):
-        return False
-    parsed = urlsplit(url)
-    host = (parsed.hostname or '').lower()
-    return (parsed.scheme == 'https' and not parsed.username and not parsed.password and
-            parsed.port in (None, 443) and any(host == suffix or host.endswith('.' + suffix)
-            for suffix in ('fbcdn.net', 'cdninstagram.com', 'fbsbx.com', 'instagram.com', 'facebook.com')))
-
-
-async def download_attachment(http, url):
-    for _ in range(4):
-        if not allowed_media_url(url):
-            raise ValueError('Unsupported media source')
-        async with http.stream('GET', url, follow_redirects=False) as response:
-            if response.is_redirect:
-                url = str(response.url.join(response.headers.get('location', '')))
-                continue
-            response.raise_for_status()
-            data = bytearray()
-            async for chunk in response.aiter_bytes():
-                data.extend(chunk)
-                if len(data) > MAX_BYTES:
-                    raise ValueError('Attachment exceeds 50 MB')
-            return bytes(data)
-    raise ValueError('Too many media redirects')
 
 
 async def backfill_previews(store, http, account_id, event_id, media, progress):
